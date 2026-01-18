@@ -1,0 +1,872 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import { TrendingUp, TrendingDown, Minus, ChevronDown, ChevronUp, Upload, Database, Calculator, BarChart3, Users, Calendar } from 'lucide-react';
+
+const BasketballRankings = () => {
+  const [activeTab, setActiveTab] = useState('rankings');
+  const [teams, setTeams] = useState([]);
+  const [games, setGames] = useState([]);
+  const [sortConfig, setSortConfig] = useState({ key: 'adjEM', direction: 'desc' });
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [selectedTeam, setSelectedTeam] = useState(null);
+  const [isCalculating, setIsCalculating] = useState(false);
+
+  useEffect(() => {
+    loadSampleData();
+  }, []);
+
+  const loadSampleData = () => {
+    const teamNames = [
+      "Warriors", "Thunder", "Knights", "Storm", "Hawks", "Lions", "Wolves", "Bears",
+      "Eagles", "Tigers", "Panthers", "Bulldogs", "Wildcats", "Cougars", "Falcons", "Ravens",
+      "Spartans", "Trojans", "Titans", "Pirates", "Vikings", "Mustangs", "Broncos", "Hornets",
+      "Mavericks", "Rockets", "Suns", "Lakers", "Celtics", "Blazers", "Spurs", "Clippers"
+    ];
+    
+    const cities = [
+      "Metro", "Pacific", "Great Lakes", "Southern", "Northeast", "Mountain", "Coastal", "Prairie",
+      "River City", "Bay Area", "Valley", "Highland", "Desert", "Forest", "Ocean", "Lake",
+      "Central", "Northern", "Eastern", "Western", "Atlantic", "Midwest", "Southwest", "Northwest"
+    ];
+    
+    const conferences = [
+      "Atlantic", "Pacific", "Central", "Southern", "Eastern", "Western", 
+      "Northeast", "Southeast", "Northwest", "Southwest", "Midwest", "Great Lakes"
+    ];
+
+    const sampleTeams = [];
+    for (let i = 0; i < 365; i++) {
+      const cityIdx = i % cities.length;
+      const nameIdx = Math.floor(i / cities.length) % teamNames.length;
+      const confIdx = i % conferences.length;
+      const suffix = Math.floor(i / (cities.length * teamNames.length)) > 0 ? ` ${Math.floor(i / (cities.length * teamNames.length)) + 1}` : '';
+      
+      sampleTeams.push({
+        id: i + 1,
+        name: `${cities[cityIdx]} ${teamNames[nameIdx]}${suffix}`,
+        conference: conferences[confIdx],
+        venue: `${cities[cityIdx]} Arena`
+      });
+    }
+
+    const sampleGames = [];
+    let gameId = 1;
+    const startDate = new Date('2024-11-01');
+    
+    for (let day = 0; day < 120; day++) {
+      const currentDate = new Date(startDate);
+      currentDate.setDate(startDate.getDate() + day);
+      const dateStr = currentDate.toISOString().split('T')[0];
+      
+      const gamesThisDay = Math.floor(Math.random() * 30) + 20;
+      
+      for (let g = 0; g < gamesThisDay; g++) {
+        const homeId = Math.floor(Math.random() * 365) + 1;
+        let awayId = Math.floor(Math.random() * 365) + 1;
+        while (awayId === homeId) {
+          awayId = Math.floor(Math.random() * 365) + 1;
+        }
+        
+        const homePoss = Math.floor(Math.random() * 15) + 65;
+        const awayPoss = homePoss + Math.floor(Math.random() * 3) - 1;
+        
+        const homeEff = 95 + Math.random() * 30;
+        const awayEff = 95 + Math.random() * 30;
+        
+        const homeScore = Math.round((homeEff * homePoss) / 100);
+        const awayScore = Math.round((awayEff * awayPoss) / 100);
+        
+        sampleGames.push({
+          id: gameId++,
+          date: dateStr,
+          homeTeamId: homeId,
+          awayTeamId: awayId,
+          homeScore,
+          awayScore,
+          homePoss,
+          awayPoss
+        });
+      }
+    }
+
+    setTeams(sampleTeams);
+    setGames(sampleGames);
+  };
+
+  const calculateRatings = () => {
+    setIsCalculating(true);
+    
+    setTimeout(() => {
+      const ITERATIONS = 100;
+      const HOME_ADVANTAGE = 3.5;
+      const LEAGUE_AVG_EFF = 105.0;
+      
+      let ratings = {};
+      teams.forEach(team => {
+        ratings[team.id] = {
+          offEff: LEAGUE_AVG_EFF,
+          defEff: LEAGUE_AVG_EFF,
+          tempo: 70.0
+        };
+      });
+
+      for (let iter = 0; iter < ITERATIONS; iter++) {
+        const newRatings = JSON.parse(JSON.stringify(ratings));
+        
+        teams.forEach(team => {
+          const teamGames = games.filter(g => 
+            g.homeTeamId === team.id || g.awayTeamId === team.id
+          );
+
+          if (teamGames.length === 0) return;
+
+          let totalOffEff = 0;
+          let totalDefEff = 0;
+          let totalTempo = 0;
+
+          teamGames.forEach(game => {
+            const isHome = game.homeTeamId === team.id;
+            const oppId = isHome ? game.awayTeamId : game.homeTeamId;
+            const teamScore = isHome ? game.homeScore : game.awayScore;
+            const oppScore = isHome ? game.awayScore : game.homeScore;
+            const poss = isHome ? game.homePoss : game.awayPoss;
+
+            const oppDefEff = ratings[oppId].defEff;
+            const oppOffEff = ratings[oppId].offEff;
+
+            const rawOffEff = (teamScore / poss) * 100;
+            const rawDefEff = (oppScore / poss) * 100;
+
+            const homeAdj = isHome ? HOME_ADVANTAGE : -HOME_ADVANTAGE;
+            const adjOffEff = rawOffEff - (oppDefEff - LEAGUE_AVG_EFF) + homeAdj;
+            const adjDefEff = rawDefEff - (oppOffEff - LEAGUE_AVG_EFF) - homeAdj;
+
+            totalOffEff += adjOffEff;
+            totalDefEff += adjDefEff;
+            totalTempo += poss;
+          });
+
+          newRatings[team.id].offEff = totalOffEff / teamGames.length;
+          newRatings[team.id].defEff = totalDefEff / teamGames.length;
+          newRatings[team.id].tempo = totalTempo / teamGames.length;
+        });
+
+        ratings = newRatings;
+      }
+
+      const rankedTeams = teams.map(team => {
+        const teamGames = games.filter(g => 
+          g.homeTeamId === team.id || g.awayTeamId === team.id
+        );
+
+        const wins = teamGames.filter(g => 
+          (g.homeTeamId === team.id && g.homeScore > g.awayScore) ||
+          (g.awayTeamId === team.id && g.awayScore > g.homeScore)
+        ).length;
+
+        const losses = teamGames.length - wins;
+
+        let sosSum = 0;
+        teamGames.forEach(g => {
+          const oppId = g.homeTeamId === team.id ? g.awayTeamId : g.homeTeamId;
+          const oppEM = ratings[oppId].offEff - ratings[oppId].defEff;
+          sosSum += (oppEM + 15) / 30;
+        });
+        const sos = teamGames.length > 0 ? sosSum / teamGames.length : 0.5;
+
+        return {
+          ...team,
+          games: teamGames.length,
+          wins,
+          losses,
+          adjOffEff: ratings[team.id].offEff,
+          adjDefEff: ratings[team.id].defEff,
+          tempo: ratings[team.id].tempo,
+          adjEM: ratings[team.id].offEff - ratings[team.id].defEff,
+          sos: Math.max(0, Math.min(1, sos))
+        };
+      });
+
+      setTeams(rankedTeams);
+      setIsCalculating(false);
+    }, 500);
+  };
+
+  const handleTeamsUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target.result;
+      const lines = text.split('\n').filter(l => l.trim());
+      
+      const newTeams = lines.slice(1).map((line, idx) => {
+        const values = line.split(',').map(v => v.trim());
+        return {
+          id: idx + 1,
+          name: values[0] || `Team ${idx + 1}`,
+          conference: values[1] || 'Independent',
+          venue: values[2] || 'Home Court'
+        };
+      });
+
+      setTeams(newTeams);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleGamesUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target.result;
+      const lines = text.split('\n').filter(l => l.trim());
+      
+      const newGames = lines.slice(1).map((line, idx) => {
+        const values = line.split(',').map(v => v.trim());
+        return {
+          id: idx + 1,
+          date: values[0],
+          homeTeamId: parseInt(values[1]),
+          awayTeamId: parseInt(values[2]),
+          homeScore: parseInt(values[3]),
+          awayScore: parseInt(values[4]),
+          homePoss: parseInt(values[5]) || 70,
+          awayPoss: parseInt(values[6]) || 70
+        };
+      });
+
+      setGames(newGames);
+    };
+    reader.readAsText(file);
+  };
+
+  const rankedTeams = useMemo(() => {
+    return [...teams]
+      .filter(t => t.adjEM !== undefined)
+      .sort((a, b) => {
+        const aVal = a[sortConfig.key];
+        const bVal = b[sortConfig.key];
+        return sortConfig.direction === 'desc' ? bVal - aVal : aVal - bVal;
+      })
+      .map((team, idx) => ({ ...team, rank: idx + 1 }));
+  }, [teams, sortConfig]);
+
+  const handleSort = (key) => {
+    setSortConfig(prev => ({
+      key,
+      direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc'
+    }));
+  };
+
+  const getTeamGames = (teamId) => {
+    return games.filter(g => g.homeTeamId === teamId || g.awayTeamId === teamId)
+      .map(g => {
+        const isHome = g.homeTeamId === teamId;
+        const opponent = teams.find(t => t.id === (isHome ? g.awayTeamId : g.homeTeamId));
+        const won = isHome ? g.homeScore > g.awayScore : g.awayScore > g.homeScore;
+        return {
+          ...g,
+          isHome,
+          opponent: opponent?.name || 'Unknown',
+          result: won ? 'W' : 'L',
+          teamScore: isHome ? g.homeScore : g.awayScore,
+          oppScore: isHome ? g.awayScore : g.homeScore
+        };
+      })
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
+      <div className="border-b border-slate-700 bg-slate-900/50 backdrop-blur">
+        <div className="max-w-7xl mx-auto px-4 py-6">
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-orange-400 to-red-500 bg-clip-text text-transparent">
+            Pro Basketball Efficiency Rankings
+          </h1>
+          <p className="text-slate-400 mt-2">Advanced Analytics & Team Rankings</p>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 py-4">
+        <div className="flex gap-2 border-b border-slate-700">
+          {[
+            { id: 'rankings', label: 'Rankings', icon: BarChart3 },
+            { id: 'teams', label: 'Teams', icon: Users },
+            { id: 'games', label: 'Games', icon: Calendar },
+            { id: 'data', label: 'Data Import', icon: Database }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 px-4 py-2 border-b-2 transition-colors ${
+                activeTab === tab.id
+                  ? 'border-orange-500 text-orange-400'
+                  : 'border-transparent text-slate-400 hover:text-slate-300'
+              }`}
+            >
+              <tab.icon className="w-4 h-4" />
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 py-6">
+        {activeTab === 'data' && (
+          <div className="space-y-6">
+            <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+              <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
+                <Upload className="w-6 h-6" />
+                Import Data
+              </h2>
+              
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="font-semibold text-lg mb-3">Upload Teams CSV</h3>
+                  <p className="text-sm text-slate-400 mb-3">
+                    Format: TeamName, Conference, Venue
+                  </p>
+                  <input
+                    type="file"
+                    accept=".csv"
+                    onChange={handleTeamsUpload}
+                    className="block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer"
+                  />
+                  <div className="mt-3 p-3 bg-slate-900 rounded text-xs font-mono text-slate-300">
+                    Metro State Warriors,Eastern Pro,Metro Arena<br/>
+                    Pacific Thunder,Western Pro,Thunder Dome
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-lg mb-3">Upload Games CSV</h3>
+                  <p className="text-sm text-slate-400 mb-3">
+                    Format: Date, HomeTeamID, AwayTeamID, HomeScore, AwayScore, HomePoss, AwayPoss
+                  </p>
+                  <input
+                    type="file"
+                    accept=".csv"
+                    onChange={handleGamesUpload}
+                    className="block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer"
+                  />
+                  <div className="mt-3 p-3 bg-slate-900 rounded text-xs font-mono text-slate-300">
+                    2025-01-15,1,2,85,78,72,72<br/>
+                    2025-01-16,3,4,92,88,70,70
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={calculateRatings}
+                  disabled={isCalculating || teams.length === 0 || games.length === 0}
+                  className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-orange-500 to-red-500 rounded-lg font-semibold hover:from-orange-600 hover:to-red-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                >
+                  <Calculator className="w-5 h-5" />
+                  {isCalculating ? 'Calculating...' : 'Calculate Ratings'}
+                </button>
+                <p className="text-sm text-slate-400 mt-2">
+                  Current: {teams.length} teams, {games.length} games
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+              <h3 className="font-semibold text-lg mb-3">Data Sources</h3>
+              <div className="space-y-3 text-sm text-slate-300">
+                <div>
+                  <strong className="text-orange-400">NCAA Statistics:</strong>
+                  <ul className="list-disc list-inside ml-4 mt-1 text-slate-400">
+                    <li>stats.ncaa.org - Official NCAA statistics</li>
+                    <li>Download team and game data from season reports</li>
+                  </ul>
+                </div>
+                <div>
+                  <strong className="text-orange-400">Sports Reference:</strong>
+                  <ul className="list-disc list-inside ml-4 mt-1 text-slate-400">
+                    <li>sports-reference.com/cbb - Comprehensive college basketball data</li>
+                    <li>Game logs, box scores, and team statistics</li>
+                  </ul>
+                </div>
+                <div>
+                  <strong className="text-orange-400">API Options:</strong>
+                  <ul className="list-disc list-inside ml-4 mt-1 text-slate-400">
+                    <li>ESPN API - Real-time scores and stats</li>
+                    <li>SportsData.io - Professional sports data API</li>
+                    <li>The Odds API - Game data and statistics</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'rankings' && (
+          <>
+            {rankedTeams.length > 0 ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <div className="text-slate-400 text-sm mb-1">Top Team</div>
+                    <div className="text-xl font-bold text-orange-400">{rankedTeams[0]?.name}</div>
+                    <div className="text-slate-500 text-sm mt-1">
+                      AdjEM: {rankedTeams[0]?.adjEM?.toFixed(1)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <div className="text-slate-400 text-sm mb-1">Total Teams</div>
+                    <div className="text-2xl font-bold">{teams.length}</div>
+                    <div className="text-slate-500 text-sm mt-1">{games.length} games played</div>
+                  </div>
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <div className="text-slate-400 text-sm mb-1">Avg Tempo</div>
+                    <div className="text-2xl font-bold">
+                      {(rankedTeams.reduce((sum, t) => sum + (t.tempo || 0), 0) / rankedTeams.length).toFixed(1)}
+                    </div>
+                    <div className="text-slate-500 text-sm mt-1">Possessions/game</div>
+                  </div>
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <div className="text-slate-400 text-sm mb-1">Highest AdjEM</div>
+                    <div className="text-2xl font-bold text-green-400">
+                      +{Math.max(...rankedTeams.map(t => t.adjEM || 0)).toFixed(1)}
+                    </div>
+                    <div className="text-slate-500 text-sm mt-1">Points per 100 poss</div>
+                  </div>
+                </div>
+
+                {/* Conference Filter and Search */}
+                <div className="bg-slate-800/50 backdrop-blur rounded-lg p-4 border border-slate-700 mb-4 flex flex-wrap gap-4">
+                  <input
+                    type="text"
+                    placeholder="Search teams..."
+                    onChange={(e) => {
+                      const search = e.target.value.toLowerCase();
+                      if (search) {
+                        const filtered = rankedTeams.filter(t => 
+                          t.name.toLowerCase().includes(search) || 
+                          t.conference.toLowerCase().includes(search)
+                        );
+                        document.getElementById('rankings-table').innerHTML = '';
+                      }
+                    }}
+                    className="px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                  />
+                  <select 
+                    className="px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:border-orange-500 focus:outline-none"
+                    onChange={(e) => {
+                      const conf = e.target.value;
+                      // Filter logic would go here
+                    }}
+                  >
+                    <option value="">All Conferences</option>
+                    {Array.from(new Set(teams.map(t => t.conference))).sort().map(conf => (
+                      <option key={conf} value={conf}>{conf}</option>
+                    ))}
+                  </select>
+                  <div className="ml-auto flex items-center gap-2 text-sm text-slate-400">
+                    <span>Showing {rankedTeams.length} teams</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-800/50 backdrop-blur rounded-lg border border-slate-700 overflow-hidden" id="rankings-table">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-slate-900/70 sticky top-0">
+                        <tr className="text-left text-sm text-slate-400">
+                          <th className="px-4 py-3 font-semibold">Rank</th>
+                          <th className="px-4 py-3 font-semibold">Team</th>
+                          <th className="px-4 py-3 font-semibold">Conference</th>
+                          <th className="px-4 py-3 font-semibold">Record</th>
+                          <th className="px-4 py-3 font-semibold">Win %</th>
+                          <th 
+                            className="px-4 py-3 font-semibold cursor-pointer hover:text-orange-400 transition-colors"
+                            onClick={() => handleSort('adjEM')}
+                          >
+                            AdjEM {sortConfig.key === 'adjEM' && (sortConfig.direction === 'desc' ? '↓' : '↑')}
+                          </th>
+                          <th 
+                            className="px-4 py-3 font-semibold cursor-pointer hover:text-orange-400 transition-colors"
+                            onClick={() => handleSort('adjOffEff')}
+                          >
+                            AdjO {sortConfig.key === 'adjOffEff' && (sortConfig.direction === 'desc' ? '↓' : '↑')}
+                          </th>
+                          <th 
+                            className="px-4 py-3 font-semibold cursor-pointer hover:text-orange-400 transition-colors"
+                            onClick={() => handleSort('adjDefEff')}
+                          >
+                            AdjD {sortConfig.key === 'adjDefEff' && (sortConfig.direction === 'desc' ? '↓' : '↑')}
+                          </th>
+                          <th 
+                            className="px-4 py-3 font-semibold cursor-pointer hover:text-orange-400 transition-colors"
+                            onClick={() => handleSort('tempo')}
+                          >
+                            Tempo {sortConfig.key === 'tempo' && (sortConfig.direction === 'desc' ? '↓' : '↑')}
+                          </th>
+                          <th className="px-4 py-3 font-semibold">SOS</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-700/50">
+                        {rankedTeams.map((team) => {
+                          const winPct = team.games > 0 ? (team.wins / team.games * 100).toFixed(1) : '0.0';
+                          return (
+                            <tr 
+                              key={team.id} 
+                              className="hover:bg-slate-700/30 transition-colors cursor-pointer"
+                              onClick={() => {
+                                setSelectedTeam(team);
+                                setActiveTab('teams');
+                              }}
+                            >
+                              <td className="px-4 py-4">
+                                <span className={`text-lg font-bold ${
+                                  team.rank === 1 ? 'text-orange-400' :
+                                  team.rank <= 10 ? 'text-yellow-400' :
+                                  team.rank <= 25 ? 'text-green-400' :
+                                  'text-slate-300'
+                                }`}>
+                                  {team.rank}
+                                </span>
+                              </td>
+                              <td className="px-4 py-4">
+                                <div className="font-semibold">{team.name}</div>
+                              </td>
+                              <td className="px-4 py-4">
+                                <div className="text-sm text-slate-400">{team.conference}</div>
+                              </td>
+                              <td className="px-4 py-4">
+                                <span className="font-semibold">{team.wins}-{team.losses}</span>
+                              </td>
+                              <td className="px-4 py-4">
+                                <span className="text-sm text-slate-400">{winPct}%</span>
+                              </td>
+                              <td className="px-4 py-4">
+                                <span className={`font-bold text-lg ${
+                                  team.adjEM > 15 ? 'text-green-400' :
+                                  team.adjEM > 10 ? 'text-yellow-400' :
+                                  team.adjEM > 5 ? 'text-blue-400' :
+                                  'text-slate-300'
+                                }`}>
+                                  {team.adjEM > 0 ? '+' : ''}{team.adjEM.toFixed(1)}
+                                </span>
+                              </td>
+                              <td className="px-4 py-4 text-green-400">{team.adjOffEff.toFixed(1)}</td>
+                              <td className="px-4 py-4 text-blue-400">{team.adjDefEff.toFixed(1)}</td>
+                              <td className="px-4 py-4">{team.tempo.toFixed(1)}</td>
+                              <td className="px-4 py-4">
+                                <div className="flex items-center gap-1">
+                                  <div className="w-16 bg-slate-700 rounded-full h-2">
+                                    <div 
+                                      className="bg-orange-500 h-2 rounded-full" 
+                                      style={{ width: `${team.sos * 100}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-xs text-slate-400">{team.sos.toFixed(2)}</span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="mt-8 bg-slate-800/30 backdrop-blur rounded-lg p-6 border border-slate-700">
+                  <h3 className="font-semibold text-lg mb-4">Metric Definitions</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <span className="font-semibold text-orange-400">AdjEM:</span>
+                      <span className="text-slate-300"> Adjusted Efficiency Margin - Points per 100 possessions advantage</span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-green-400">AdjO:</span>
+                      <span className="text-slate-300"> Adjusted Offensive Efficiency - Points per 100 possessions</span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-blue-400">AdjD:</span>
+                      <span className="text-slate-300"> Adjusted Defensive Efficiency - Points allowed per 100 possessions</span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-slate-300">Tempo:</span>
+                      <span className="text-slate-300"> Average possessions per game</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="bg-slate-800/50 backdrop-blur rounded-lg p-12 border border-slate-700 text-center">
+                <Database className="w-16 h-16 mx-auto mb-4 text-slate-600" />
+                <h3 className="text-xl font-semibold mb-2">No Rankings Yet</h3>
+                <p className="text-slate-400 mb-4">
+                  Import team and game data, then calculate ratings to see rankings
+                </p>
+                <button
+                  onClick={() => setActiveTab('data')}
+                  className="px-6 py-2 bg-orange-500 rounded-lg hover:bg-orange-600 transition-colors"
+                >
+                  Import Data
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'teams' && (
+          <div className="grid md:grid-cols-3 gap-6">
+            <div className="md:col-span-1 space-y-4">
+              <div className="bg-slate-800/50 backdrop-blur rounded-lg p-4 border border-slate-700">
+                <h2 className="text-xl font-bold mb-3">Conference Filter</h2>
+                <select 
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:border-orange-500 focus:outline-none mb-3"
+                  onChange={(e) => {
+                    const conf = e.target.value;
+                    if (!conf) {
+                      setSelectedTeam(rankedTeams[0]);
+                    }
+                  }}
+                >
+                  <option value="">All Conferences</option>
+                  {Array.from(new Set(teams.map(t => t.conference))).sort().map(conf => (
+                    <option key={conf} value={conf}>{conf}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Search teams..."
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+              
+              <div className="bg-slate-800/50 backdrop-blur rounded-lg border border-slate-700 max-h-[600px] overflow-y-auto">
+                <div className="p-4 border-b border-slate-700 sticky top-0 bg-slate-800/90 backdrop-blur">
+                  <h2 className="text-xl font-bold">All Teams ({rankedTeams.length})</h2>
+                </div>
+                <div className="p-2 space-y-2">
+                  {rankedTeams.map(team => (
+                    <button
+                      key={team.id}
+                      onClick={() => setSelectedTeam(team)}
+                      className={`w-full text-left p-3 rounded-lg border transition-all ${
+                        selectedTeam?.id === team.id
+                          ? 'bg-orange-500/20 border-orange-500'
+                          : 'bg-slate-900/50 border-slate-700 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-semibold text-sm">{team.name}</span>
+                        <span className={`text-xs font-bold ${
+                          team.rank <= 10 ? 'text-orange-400' :
+                          team.rank <= 25 ? 'text-yellow-400' :
+                          team.rank <= 50 ? 'text-green-400' :
+                          'text-slate-400'
+                        }`}>#{team.rank}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400">{team.conference}</span>
+                        <span className="text-slate-500">{team.wins}-{team.losses}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="md:col-span-2">
+              {selectedTeam ? (
+                <div className="space-y-6">
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <div className="flex items-start justify-between mb-4">
+                      <div>
+                        <h2 className="text-3xl font-bold mb-1">{selectedTeam.name}</h2>
+                        <p className="text-slate-400">{selectedTeam.conference}</p>
+                      </div>
+                      <div className="text-right">
+                        <div className={`text-4xl font-bold ${
+                          selectedTeam.rank <= 10 ? 'text-orange-400' :
+                          selectedTeam.rank <= 25 ? 'text-yellow-400' :
+                          'text-slate-300'
+                        }`}>#{selectedTeam.rank}</div>
+                        <div className="text-sm text-slate-400">Rank</div>
+                      </div>
+                    </div>
+                    
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      <div>
+                        <div className="text-slate-400 text-sm">Record</div>
+                        <div className="text-2xl font-bold">{selectedTeam.wins}-{selectedTeam.losses}</div>
+                        <div className="text-xs text-slate-500">
+                          {((selectedTeam.wins / selectedTeam.games) * 100).toFixed(1)}% Win Rate
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400 text-sm">AdjEM</div>
+                        <div className="text-2xl font-bold text-green-400">
+                          {selectedTeam.adjEM > 0 ? '+' : ''}{selectedTeam.adjEM?.toFixed(1)}
+                        </div>
+                        <div className="text-xs text-slate-500">Efficiency Margin</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400 text-sm">Offense</div>
+                        <div className="text-2xl font-bold text-green-400">{selectedTeam.adjOffEff?.toFixed(1)}</div>
+                        <div className="text-xs text-slate-500">AdjO Rating</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400 text-sm">Defense</div>
+                        <div className="text-2xl font-bold text-blue-400">{selectedTeam.adjDefEff?.toFixed(1)}</div>
+                        <div className="text-xs text-slate-500">AdjD Rating</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid md:grid-cols-2 gap-6">
+                    <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                      <h3 className="font-semibold text-lg mb-4">Advanced Stats</h3>
+                      <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Tempo</span>
+                          <span className="font-semibold">{selectedTeam.tempo?.toFixed(1)}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Strength of Schedule</span>
+                          <span className="font-semibold">{selectedTeam.sos?.toFixed(3)}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Games Played</span>
+                          <span className="font-semibold">{selectedTeam.games}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Conference Rank</span>
+                          <span className="font-semibold">
+                            {rankedTeams.filter(t => t.conference === selectedTeam.conference && t.rank < selectedTeam.rank).length + 1}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                      <h3 className="font-semibold text-lg mb-4">Team Profile</h3>
+                      <div className="space-y-3">
+                        <div>
+                          <div className="text-slate-400 text-sm mb-1">Offensive Style</div>
+                          <div className="font-semibold">
+                            {selectedTeam.tempo > 72 ? 'Fast-Paced' : selectedTeam.tempo > 68 ? 'Balanced' : 'Slow-Tempo'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400 text-sm mb-1">Team Strength</div>
+                          <div className="font-semibold">
+                            {selectedTeam.adjOffEff - 105 > selectedTeam.adjDefEff - 105 ? 'Offense-First' : 'Defense-First'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400 text-sm mb-1">Home Venue</div>
+                          <div className="font-semibold">{selectedTeam.venue}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-800/50 backdrop-blur rounded-lg p-6 border border-slate-700">
+                    <h3 className="font-semibold text-lg mb-4">Recent Games</h3>
+                    <div className="space-y-2">
+                      {getTeamGames(selectedTeam.id).slice(0, 10).map((game, idx) => (
+                        <div key={idx} className="flex items-center justify-between p-3 bg-slate-900/50 rounded hover:bg-slate-900/70 transition-colors">
+                          <div className="flex items-center gap-3">
+                            <span className={`font-bold text-lg w-6 ${game.result === 'W' ? 'text-green-400' : 'text-red-400'}`}>
+                              {game.result}
+                            </span>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-slate-400 text-sm">{game.isHome ? 'vs' : '@'}</span>
+                                <span className="font-semibold">{game.opponent}</span>
+                              </div>
+                              <span className="text-xs text-slate-500">{game.date}</span>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-bold text-lg">{game.teamScore}-{game.oppScore}</div>
+                            <div className="text-xs text-slate-500">
+                              {game.result === 'W' ? `+${game.teamScore - game.oppScore}` : `-${game.oppScore - game.teamScore}`}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-800/50 backdrop-blur rounded-lg p-12 border border-slate-700 text-center">
+                  <Users className="w-16 h-16 mx-auto mb-4 text-slate-600" />
+                  <h3 className="text-xl font-semibold mb-2">Select a Team</h3>
+                  <p className="text-slate-400">Choose a team from the list to view detailed statistics and game history</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'games' && (
+          <div className="bg-slate-800/50 backdrop-blur rounded-lg border border-slate-700 overflow-hidden">
+            <div className="p-6 border-b border-slate-700">
+              <h2 className="text-2xl font-bold">All Games</h2>
+              <p className="text-slate-400 mt-1">Complete game results</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-slate-900/70">
+                  <tr className="text-left text-sm text-slate-400">
+                    <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 font-semibold">Matchup</th>
+                    <th className="px-4 py-3 font-semibold">Score</th>
+                    <th className="px-4 py-3 font-semibold">Possessions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-700/50">
+                  {games.sort((a, b) => new Date(b.date) - new Date(a.date)).map((game) => {
+                    const homeTeam = teams.find(t => t.id === game.homeTeamId);
+                    const awayTeam = teams.find(t => t.id === game.awayTeamId);
+                    const homeWon = game.homeScore > game.awayScore;
+
+                    return (
+                      <tr key={game.id} className="hover:bg-slate-700/30 transition-colors">
+                        <td className="px-4 py-4 text-sm text-slate-400">{game.date}</td>
+                        <td className="px-4 py-4">
+                          <div className="space-y-1">
+                            <div className={`${homeWon ? 'font-bold' : 'text-slate-400'}`}>
+                              {homeTeam?.name || `Team ${game.homeTeamId}`} (H)
+                            </div>
+                            <div className={`${!homeWon ? 'font-bold' : 'text-slate-400'}`}>
+                              {awayTeam?.name || `Team ${game.awayTeamId}`} (A)
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="space-y-1">
+                            <div className={`${homeWon ? 'font-bold text-green-400' : 'text-slate-400'}`}>
+                              {game.homeScore}
+                            </div>
+                            <div className={`${!homeWon ? 'font-bold text-green-400' : 'text-slate-400'}`}>
+                              {game.awayScore}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-sm text-slate-400">
+                          {game.homePoss} / {game.awayPoss}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default BasketballRankings;
